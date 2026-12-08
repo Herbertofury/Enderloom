@@ -70,6 +70,10 @@ jobs:
       - name: Build native launcher service
         run: cargo build --manifest-path native/Cargo.toml --bin enderloom-service
 
+      - name: Native JVM startup and memory diagnoses
+        run: |
+          cargo test --locked --manifest-path native/Cargo.toml --lib diagnose::
+
       - name: Browse provider identity regression
         run: cargo test --manifest-path native/Cargo.toml --lib provider_title_matching_handles_subtitle_drift
 

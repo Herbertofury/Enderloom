@@ -50,3 +50,40 @@ Every source task and binding clause has its own tracked entry, rather than disa
 - [FIX-06 - Black Box incident timeline](Acceptance-FIX.md#fix-06-details): 5 source details.
 - [FIX-07 - Dependency-safe bisect and reproducer](Acceptance-FIX.md#fix-07-details): 28 source details.
 - [FIX-08 - Generalized repair knowledge](Acceptance-FIX.md#fix-08-details): 8 source details.
+
+
+### Reading Java memory failures
+
+The native launcher only offers a heap increase when the log identifies Java
+heap pressure. Metaspace, native thread exhaustion, direct buffers, and
+the JVM array-size limit call for separate inspection. Mixed or unclassified
+reports do not offer a heap change. The log can support a next step but
+does not identify the root cause of a memory leak.
+
+If Java stops during startup, an initial heap above the maximum or a failed
+heap reservation is not an in-game shortage. Check the instance’s launch
+settings and any manual overrides for `-Xms` and `-Xmx`, along with available
+memory or process limits. The analyzer does not raise the heap for these logs,
+even if another supplied record also mentions in-game heap pressure.
+
+[Oracle Java troubleshooting: memory errors](https://docs.oracle.com/en/java/javase/27/troubleshoot/troubleshooting-memory-leaks.html)
+· [Java launch options](https://docs.oracle.com/en/java/javase/21/docs/specs/man/java.html)
+
+### Java rejects a launch flag
+
+If Java reports an unrecognized option and says it could not create the VM,
+the game has not started. Compare the instance's JVM arguments and selected
+Java version with the pack maintainer's instructions. Enderloom does not
+change flags or suggest a heap increase for this startup failure. The summary
+does not repeat the argument, which may contain a private path or value.
+
+### Java preview-feature errors
+
+If a mod was built with Java preview features, simply installing a newer Java
+version will not make it run. Enderloom reports the exact preview release
+identified by the log without offering an automatic Java install or changing
+launch flags. Use the pack maintainer's documented Java configuration or a
+non-preview build of the mod. An ordinary newer-class error can still offer a
+Java upgrade when the observed class and runtime versions support that advice.
+
+[Java Virtual Machine Specification: class-file versions and preview features](https://docs.oracle.com/javase/specs/jvms/se21/html/jvms-4.html#jvms-4.1)
