@@ -1,0 +1,13 @@
+[package]
+name = "enderloom-browser-host"
+version = "0.1.0"
+edition = "2021"
+license = "GPL-3.0-only"
+publish = false
+description = "Enderloom native split state and offline Noxviola host-surface acceptance"
+
+# Keep this host acceptance independent of the existing launcher and GUI runtime.
+[workspace]
+
+[dependencies]
+sha2 = "=0.10.9"
