@@ -36,7 +36,9 @@ use migrations::{migrate, SCHEMA_VERSION};
 #[cfg(test)]
 mod update_inventory_tests {
     use super::{ContentUpdate, Db};
-    use crate::search::updates::{read_instance_update_inventory, KINDS};
+    use crate::search::updates::{
+        read_instance_update_inventory, read_server_update_inventory, KINDS,
+    };
 
     #[test]
     fn inventory_read_failure_keeps_last_good_updates_and_retry_recovers() {
@@ -98,5 +100,83 @@ mod update_inventory_tests {
             )
             .unwrap();
         assert!(read_instance_update_inventory(&db, "fixture-instance").is_err());
+    }
+
+    #[test]
+    fn unreadable_server_inventory_retains_last_good_rows_and_timestamp_until_recovery() {
+        let db = Db::open_in_memory().unwrap();
+        let server = "fixture-server";
+        let other = "other-server";
+        let last_good = ContentUpdate {
+            kind: "mods".into(),
+            file_name: "old.jar".into(),
+            latest_version_id: "known-version".into(),
+            latest_name: "Known update".into(),
+            latest_file_name: "new.jar".into(),
+        };
+        db.replace_server_content_updates(server, &[last_good.clone()], 123)
+            .unwrap();
+        db.replace_server_content_updates(other, &[last_good.clone()], 456)
+            .unwrap();
+        db.replace_content_updates(server, &[last_good], 789).unwrap();
+        let before = serde_json::to_value(db.server_content_updates(server).unwrap()).unwrap();
+        let other_before = serde_json::to_value(db.server_content_updates(other).unwrap()).unwrap();
+        let instance_before = serde_json::to_value(db.content_updates(server).unwrap()).unwrap();
+
+        // SQLite is permissive about storage classes; a blob in a text field
+        // fails ContentFile decoding. A readable sibling must not hide that.
+        db.0
+            .lock()
+            .unwrap()
+            .execute_batch(
+                "INSERT INTO server_content_files (server_id, kind, file_name, title)
+                     VALUES ('fixture-server', 'mods', 'valid.jar', 'Valid'),
+                            ('fixture-server', 'mods', 'old.jar', X'FF'),
+                            ('other-server', 'mods', 'other.jar', 'Other');",
+            )
+            .unwrap();
+        assert!(read_server_update_inventory(&db, server).is_err());
+        let independent = read_server_update_inventory(&db, other).unwrap();
+        assert_eq!(independent.len(), 1);
+        assert_eq!(independent[0].file_name, "other.jar");
+        assert!(read_server_update_inventory(&db, "empty-server")
+            .unwrap()
+            .is_empty());
+        assert_eq!(
+            serde_json::to_value(db.server_content_updates(server).unwrap()).unwrap(),
+            before
+        );
+        assert_eq!(db.server_updates_checked_at(server).unwrap(), Some(123));
+        assert_eq!(
+            serde_json::to_value(db.server_content_updates(other).unwrap()).unwrap(),
+            other_before
+        );
+        assert_eq!(db.server_updates_checked_at(other).unwrap(), Some(456));
+        assert_eq!(
+            serde_json::to_value(db.content_updates(server).unwrap()).unwrap(),
+            instance_before
+        );
+        assert_eq!(db.updates_checked_at(server).unwrap(), Some(789));
+
+        db.0
+            .lock()
+            .unwrap()
+            .execute_batch(
+                "UPDATE server_content_files SET title = 'Recovered'
+                 WHERE server_id = 'fixture-server' AND file_name = 'old.jar';",
+            )
+            .unwrap();
+        let mut recovered = read_server_update_inventory(&db, server).unwrap();
+        recovered.sort_by(|left, right| left.file_name.cmp(&right.file_name));
+        assert_eq!(recovered.len(), 2);
+        assert_eq!(recovered[0].file_name, "old.jar");
+        assert_eq!(recovered[0].title.as_deref(), Some("Recovered"));
+        assert_eq!(recovered[1].file_name, "valid.jar");
+        // Reading recovered inventory is not itself a completed provider check.
+        assert_eq!(
+            serde_json::to_value(db.server_content_updates(server).unwrap()).unwrap(),
+            before
+        );
+        assert_eq!(db.server_updates_checked_at(server).unwrap(), Some(123));
     }
 }

@@ -192,15 +192,21 @@ pub async fn check(
     Ok(all)
 }
 
+pub(crate) fn read_server_update_inventory(
+    db: &crate::db::Db,
+    server_id: &str,
+) -> Result<Vec<crate::db::ContentFile>> {
+    db.server_content_files(server_id, ContentKind::Mod.as_str())
+}
+
 pub async fn check_server(
     state: &AppState,
     server: &crate::servers::Server,
 ) -> Result<Vec<ContentUpdate>> {
     let kind = ContentKind::Mod.as_str();
-    let files = state
-        .db
-        .server_content_files(&server.id, kind)
-        .unwrap_or_default();
+    // A failed inventory read is not a server with no installed content.
+    // Return before provider calls or replacement of the previous update cache.
+    let files = read_server_update_inventory(&state.db, &server.id)?;
     let loader = Some(server.flavor.id());
     let mut all = modrinth_updates(state, &files, kind, &server.version_id, loader, true).await;
     all.extend(curseforge_updates(state, &files, kind, &server.version_id, loader, true).await);
