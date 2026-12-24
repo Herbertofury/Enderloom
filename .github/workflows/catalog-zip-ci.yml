@@ -3,10 +3,10 @@ name: Catalog ZIP integrity
 on:
   push:
     branches: [main]
-    paths: ['src/zip-lite.js', 'src/ingest.js', 'scripts/zip-integrity-qa.js', 'scripts/fixtures/**', '.github/workflows/catalog-zip-ci.yml']
+    paths: ['src/zip-lite.js', 'src/ingest.js', 'scripts/zip-integrity-qa.js', 'scripts/zip-interop-qa.js', 'scripts/zip-interop-fixtures.py', 'scripts/fixtures/**', '.github/workflows/catalog-zip-ci.yml']
   pull_request:
     branches: [main]
-    paths: ['src/zip-lite.js', 'src/ingest.js', 'scripts/zip-integrity-qa.js', 'scripts/fixtures/**', '.github/workflows/catalog-zip-ci.yml']
+    paths: ['src/zip-lite.js', 'src/ingest.js', 'scripts/zip-integrity-qa.js', 'scripts/zip-interop-qa.js', 'scripts/zip-interop-fixtures.py', 'scripts/fixtures/**', '.github/workflows/catalog-zip-ci.yml']
 
 permissions:
   contents: read
@@ -25,4 +25,8 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: ${{ matrix.node }}
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.13'
       - run: node scripts/zip-integrity-qa.js
+      - run: node scripts/zip-interop-qa.js
