@@ -70,6 +70,9 @@ jobs:
       - name: Build native launcher service
         run: cargo build --manifest-path native/Cargo.toml --bin enderloom-service
 
+      - name: Verify cache-preserving inventory read failures and retry
+        run: cargo test --locked --manifest-path native/Cargo.toml --lib db::update_inventory_tests
+
       - name: Native JVM startup and memory diagnoses
         run: |
           cargo test --locked --manifest-path native/Cargo.toml --lib diagnose::

@@ -145,24 +145,18 @@ async fn curseforge_updates(
         .collect()
 }
 
-pub async fn check(
-    state: &AppState,
+pub(crate) type InstanceUpdateInventory = Vec<(&'static str, Vec<crate::db::ContentFile>)>;
+
+pub(crate) fn read_instance_update_inventory(
+    db: &crate::db::Db,
     instance_id: &str,
-    game_version: &str,
-    loader: Option<&str>,
-) -> Result<Vec<ContentUpdate>> {
-    let include_pack = state
-        .db
-        .load_settings()
-        .map(|settings| settings.pack_content_updates)
-        .unwrap_or(false);
-    let mut all = Vec::new();
-    for kind in KINDS {
-        let locked = state.db.locked_content_projects(instance_id, kind)?;
-        let files: Vec<_> = state
-            .db
-            .content_files(instance_id, kind)
-            .unwrap_or_default()
+) -> Result<(bool, InstanceUpdateInventory)> {
+    let include_pack = db.load_settings()?.pack_content_updates;
+    let mut inventory = Vec::with_capacity(KINDS.len());
+    for &kind in KINDS {
+        let locked = db.locked_content_projects(instance_id, kind)?;
+        let files = db
+            .content_files(instance_id, kind)?
             .into_iter()
             .filter(|file| {
                 file.project_id
@@ -170,6 +164,23 @@ pub async fn check(
                     .is_none_or(|project_id| !locked.contains(project_id))
             })
             .collect();
+        inventory.push((kind, files));
+    }
+    Ok((include_pack, inventory))
+}
+
+pub async fn check(
+    state: &AppState,
+    instance_id: &str,
+    game_version: &str,
+    loader: Option<&str>,
+) -> Result<Vec<ContentUpdate>> {
+    // The update table is committed for the entire instance, not each content
+    // kind. Read the complete authoritative inventory before asking any provider
+    // so an unreadable scope cannot be mistaken for an empty, fresh result.
+    let (include_pack, inventory) = read_instance_update_inventory(&state.db, instance_id)?;
+    let mut all = Vec::new();
+    for (kind, files) in inventory {
         all.extend(modrinth_updates(state, &files, kind, game_version, loader, include_pack).await);
         all.extend(
             curseforge_updates(state, &files, kind, game_version, loader, include_pack).await,
