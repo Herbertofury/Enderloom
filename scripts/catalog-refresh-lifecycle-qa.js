@@ -68,9 +68,12 @@ async function main(){
   const good=store.refreshSource(entry.id,src.id);requests[1].resolve(response('Recovered'));await good;assert.equal(src.status,'current');assert.equal(store.loadSnapshot().items[0].name,'Recovered');
  });
  await scenario('conditional render recovery suppresses stale notifications',async({store,entry,src,requests,events})=>{
+  const seeded=store.refreshSource(entry.id,src.id);
+  requests[0].resolve({...response('Last good'),headers:{'content-type':'text/csv',etag:'"seeded"'}});
+  await seeded;
   entry.renderPending=true;store.saveRegistry();const entered=deferred(),gate=deferred();const render=store.renderActive.bind(store);
   store.renderActive=async()=>{await render();entered.resolve();await gate.promise};
-  const pending=store.refreshSource(entry.id,src.id);requests[0].resolve({status:304,headers:{}});await entered.promise;
+  const pending=store.refreshSource(entry.id,src.id);requests[1].resolve({status:304,headers:{}});await entered.promise;
   store.dispose();events.length=0;gate.resolve();assert.equal((await pending).reason,'superseded');assert.deepEqual(events,[]);
  });
  await scenario('add-google continuation cannot render after source removal',async({store,entry,requests,events,bytes})=>{

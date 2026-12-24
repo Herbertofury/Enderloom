@@ -68,6 +68,50 @@ async function waitFor(predicate,{timeout=7000,interval=100}={}){const deadline=
  reply={status:304,headers:{},buffer:Buffer.alloc(0)};
  const cached=await retryStore.refreshSource(retryId,rs.id);
  check('Validated retry supports subsequent conditional no-op',()=>{assert.equal(cached.conditional,true);assert.equal(requests.at(-1)['If-None-Match'],'"recovered"');assert(!('If-Modified-Since' in requests.at(-1)));assert.equal(JSON.stringify(retryStore.loadSnapshot(retryId).items),lastGood)});
+ // A 304 is only proof when the conditional header corresponds to an imported checkpoint.
+ const beforeUnconditional=fs.readFileSync(retryStore.entry(retryId).snapshotFile,'utf8');
+ delete rs.lastSemanticHash;retryStore.saveRegistry();
+ reply={status:304,headers:{},buffer:Buffer.alloc(0)};
+ await assert.rejects(retryStore.refreshSource(retryId,rs.id),/304 without a verified local source checkpoint/);
+ check('Legacy validator cannot claim a fresh source without a validated checkpoint',()=>{
+   assert(!('If-None-Match' in requests.at(-1)));assert(!('If-Modified-Since' in requests.at(-1)));
+   assert.equal(rs.status,'error');assert.equal(rs.etag,'"recovered"');
+   assert.equal(fs.readFileSync(retryStore.entry(retryId).snapshotFile,'utf8'),beforeUnconditional);
+ });
+ for(const status of [204,206]){
+   reply={status,headers:{etag:'"partial"'},buffer:fixture('tiny-catalog.xlsx')};
+   await assert.rejects(retryStore.refreshSource(retryId,rs.id),/complete export is required/);
+   check('HTTP '+status+' cannot replace verified export data or validators',()=>{
+     assert.equal(rs.status,'error');assert.equal(rs.etag,'"recovered"');
+     assert.equal(fs.readFileSync(retryStore.entry(retryId).snapshotFile,'utf8'),beforeUnconditional);
+   });
+ }
+ reply={status:200,headers:{etag:'"full-retry"'},buffer:fixture('tiny-catalog.xlsx')};
+ await retryStore.refreshSource(retryId,rs.id);
+ check('Complete retry recovers legacy checkpoint without losing items',()=>{
+   assert(!('If-None-Match' in requests.at(-1)));assert.equal(rs.status,'current');
+   assert.equal(rs.etag,'"full-retry"');assert.ok(rs.lastSemanticHash);
+   assert(Object.prototype.hasOwnProperty.call(retryStore.loadSnapshot(retryId).sourceMeta,rs.id));
+   assert.equal(JSON.stringify(retryStore.loadSnapshot(retryId).items),lastGood);
+ });
+ reply={status:304,headers:{},buffer:Buffer.alloc(0)};
+ const recovered304=await retryStore.refreshSource(retryId,rs.id);
+ check('Rebuilt checkpoint supports genuine conditional response',()=>{assert.equal(recovered304.conditional,true);assert.equal(requests.at(-1)['If-None-Match'],'"full-retry"')});
+ // A remembered semantic hash and an in-memory cache cannot stand in for a missing durable snapshot.
+ const fixtureSnapshot=retryStore.entry(retryId).snapshotFile;
+ fs.unlinkSync(fixtureSnapshot); // This is the disposable retryTmp fixture only.
+ reply={status:304,headers:{},buffer:Buffer.alloc(0)};
+ await assert.rejects(retryStore.refreshSource(retryId,rs.id),/304 without a verified local source checkpoint/);
+ check('Conditional response cannot claim a missing snapshot is current',()=>{
+   assert(!('If-None-Match' in requests.at(-1)));assert.equal(rs.status,'error');assert(!fs.existsSync(fixtureSnapshot));
+ });
+ reply={status:200,headers:{etag:'"snapshot-rebuilt"'},buffer:fixture('tiny-catalog.xlsx')};
+ await retryStore.refreshSource(retryId,rs.id);
+ check('Same-data full export rebuilds missing durable snapshot',()=>{
+   assert(!('If-None-Match' in requests.at(-1)));assert.equal(rs.status,'current');
+   assert(fs.existsSync(fixtureSnapshot));assert.equal(rs.etag,'"snapshot-rebuilt"');
+   assert.equal(JSON.stringify(retryStore.loadSnapshot(retryId).items),lastGood);
+ });
  // Rendering can fail after the imported snapshot and validators are durable.
  await retryStore.activate(retryId);
  const render=retryStore.renderActive.bind(retryStore);
